@@ -16,15 +16,15 @@ author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "workflow.run"
-args = "Run Tests"
+args = "Arb Monitor"
 
 [[workflows.workflow]]
-name = "Run Tests"
+name = "Arb Monitor"
 author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "npx hardhat test"
+args = "node scripts/arbMonitor.js"
 
 [workflows.workflow.metadata]
 outputType = "console"
@@ -38,3 +38,9 @@ UNI_ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
 SUSHI_ROUTER = "0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F"
 WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
 USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+CONTRACT_ADDRESS = "0xEbD2d5e3Fe94511b88e9125b0c87Fea16b85373f"
+
+[deployment]
+build = ["sh", "-c", "npm run"]
+deploymentTarget = "static"
+publicDir = "npm run"

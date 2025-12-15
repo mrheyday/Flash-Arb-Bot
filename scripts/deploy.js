@@ -1,6 +1,14 @@
 require('dotenv').config();
 const hre = require('hardhat');
 
+function getRpcUrl() {
+  let rpc = process.env.ALCHEMY_RPC || '';
+  if (!rpc.startsWith('http')) {
+    rpc = 'https://eth-mainnet.g.alchemy.com/v2/' + rpc;
+  }
+  return rpc;
+}
+
 async function main() {
   const [deployer] = await hre.ethers.getSigners();
   console.log('Deploying with', deployer.address);

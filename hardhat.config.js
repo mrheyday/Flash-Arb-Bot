@@ -2,6 +2,14 @@ require('dotenv').config();
 require('@nomiclabs/hardhat-waffle');
 require('@nomiclabs/hardhat-ethers');
 
+function getRpcUrl() {
+  let rpc = process.env.ALCHEMY_RPC || '';
+  if (!rpc.startsWith('http')) {
+    rpc = 'https://eth-mainnet.g.alchemy.com/v2/' + rpc;
+  }
+  return rpc;
+}
+
 module.exports = {
   solidity: {
     version: "0.8.20",
@@ -16,9 +24,13 @@ module.exports = {
   networks: {
     hardhat: {
       forking: process.env.ALCHEMY_RPC ? {
-        url: process.env.ALCHEMY_RPC,
+        url: getRpcUrl(),
         blockNumber: process.env.FORK_BLOCK ? parseInt(process.env.FORK_BLOCK) : undefined
       } : undefined
+    },
+    mainnet: {
+      url: getRpcUrl(),
+      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : []
     }
   },
   paths: {
