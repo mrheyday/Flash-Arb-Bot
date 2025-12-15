@@ -16,15 +16,15 @@ author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "workflow.run"
-args = "Run Tests"
+args = "BSC Arb Monitor"
 
 [[workflows.workflow]]
-name = "Run Tests"
+name = "BSC Arb Monitor"
 author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "npx hardhat test"
+args = "node scripts/arbMonitor.js"
 
 [workflows.workflow.metadata]
 outputType = "console"
@@ -33,12 +33,13 @@ outputType = "console"
 
 [userenv.shared]
 GELATO_FORWARDER = "0xd8253782c45a12053594b9deB72d8e8aB2Fca54c"
-AAVE_POOL = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2"
-UNI_ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
-SUSHI_ROUTER = "0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F"
-WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-CONTRACT_ADDRESS = "0xEbD2d5e3Fe94511b88e9125b0c87Fea16b85373f"
+AAVE_POOL = "0x6807dc923806fE8Fd134338EABCA509979a7e0cB"
+UNI_ROUTER = "0x10ED43C718714eb63d5aA57B78B54704E256024E"
+SUSHI_ROUTER = "0x3a6d8cA21D1CF76F653A67577FA0D27453350dD8"
+WETH = "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+USDC = "0x55d398326f99059fF775485246999027B3197955"
+CONTRACT_ADDRESS = "0xe4b133F5751466267a0A8AD62F2246a6a90F3Cc8"
+BSC_RPC = "https://rpc.48.club"
 
 [deployment]
 build = ["sh", "-c", "npm run"]

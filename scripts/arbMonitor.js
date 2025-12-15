@@ -3,6 +3,9 @@ const { GelatoRelay } = require('@gelatonetwork/relay-sdk');
 const ethers = require('ethers');
 
 function getRpcUrl() {
+  if (process.env.BSC_RPC) {
+    return process.env.BSC_RPC;
+  }
   let rpc = process.env.ALCHEMY_RPC || '';
   if (!rpc.startsWith('http')) {
     rpc = 'https://eth-mainnet.g.alchemy.com/v2/' + rpc;
@@ -108,7 +111,8 @@ async function executeArbitrage(opportunity) {
 
 async function main() {
   console.log('='.repeat(60));
-  console.log('Gasless Flash Arbitrage Monitor');
+  console.log('Gasless Flash Arbitrage Monitor (BSC)');
+  console.log('PancakeSwap <-> BiSwap | WBNB <-> USDT');
   console.log('='.repeat(60));
   
   if (!contractAddress) {
@@ -125,11 +129,11 @@ async function main() {
   
   // Check wallet balance
   const balance = await provider.getBalance(wallet.address);
-  console.log('Wallet ETH:', ethers.utils.formatEther(balance));
+  console.log('Wallet BNB:', ethers.utils.formatEther(balance));
   console.log('');
 
   // Test amounts to check (in ETH)
-  const testAmounts = ['0.1', '0.5', '1', '2', '5', '10'];
+  const testAmounts = ['0.1', '0.5', '1', '2', '5', '10', '50', '100'];
   
   console.log('Scanning for arbitrage opportunities...');
   console.log('');
@@ -142,10 +146,10 @@ async function main() {
     
     if (opp) {
       const profitStr = opp.isProfitable ? 
-        `+${ethers.utils.formatEther(opp.profit)} ETH (${opp.profitPercent}%)` :
-        `${ethers.utils.formatEther(opp.profit)} ETH (${opp.profitPercent}%)`;
+        `+${ethers.utils.formatEther(opp.profit)} (${opp.profitPercent}%)` :
+        `${ethers.utils.formatEther(opp.profit)} (${opp.profitPercent}%)`;
       
-      console.log(`${amount} ETH -> ${ethers.utils.formatUnits(opp.usdcOut, 6)} USDC -> ${ethers.utils.formatEther(opp.wethBack)} ETH | Profit: ${profitStr}`);
+      console.log(`${amount} BNB -> ${ethers.utils.formatUnits(opp.usdcOut, 18)} USDT -> ${ethers.utils.formatEther(opp.wethBack)} BNB | Profit: ${profitStr}`);
       
       if (opp.isProfitable && (!bestOpportunity || opp.profit.gt(bestOpportunity.profit))) {
         bestOpportunity = opp;
