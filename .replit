@@ -16,15 +16,15 @@ author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "workflow.run"
-args = "Arb Monitor"
+args = "Run Tests"
 
 [[workflows.workflow]]
-name = "Arb Monitor"
+name = "Run Tests"
 author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "node scripts/arbMonitor.js"
+args = "npx hardhat test"
 
 [workflows.workflow.metadata]
 outputType = "console"
