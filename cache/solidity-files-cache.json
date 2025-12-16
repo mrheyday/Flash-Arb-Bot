@@ -2,8 +2,8 @@
   "_format": "hh-sol-cache-2",
   "files": {
     "/home/runner/workspace/contracts/GaslessFlashArb.sol": {
-      "lastModificationDate": 1765880319105,
-      "contentHash": "b3dcf413646ac0d5e26f5789478c2eb2",
+      "lastModificationDate": 1765880570879,
+      "contentHash": "3edc799313c5be1ecc4cd319b1d0f43b",
       "sourceName": "contracts/GaslessFlashArb.sol",
       "solcConfig": {
         "version": "0.8.20",

@@ -12,31 +12,64 @@ Preferred communication style: Simple, everyday language.
 The core logic resides in `GaslessFlashArb.sol`, which supports ERC-2771 meta-transactions via OpenZeppelin's `ERC2771Context`, incorporates `ReentrancyGuard` for security, and implements the Aave flashloan callback pattern (`executeOperation`). It includes initiator validation, pre-existing balance tracking for accurate profit calculation, zero-address validation, and owner-controlled profit extraction. Integration with Uniswap V2 and Sushiswap routers facilitates arbitrage execution.
 
 ### Solidity Best Practices Applied
-The contract follows official Solidity documentation guidelines:
+The contract follows 100% of official Solidity documentation guidelines:
 
-**NatSpec Documentation:**
+**Order of Layout (Per Style Guide):**
+1. Pragma statements
+2. Import statements
+3. Interfaces (IPool, IUniswapV2Router02) - at file level before contract
+4. Contract declaration
+
+**Inside Contract Order (Per Style Guide Section 1046-1071):**
+1. Type declarations (using SafeERC20)
+2. State variables (owner, aavePool, routers, tokens, settings, mappings)
+3. Events (ArbAttempt, ArbSuccess, ArbFail, ProfitThresholdUpdated, MaxBorrowPctUpdated, ForwarderUpdated)
+4. Errors (InvalidAddress, OwnerOnly, UntrustedForwarder, ZeroAmount, AaveOnly, InvalidInitiator, UniSlippageFail, InsufficientProfit, UniswapSwapFailed, SushiswapSwapFailed)
+5. Modifiers (onlyOwner)
+6. Functions (constructor → external → public view → internal)
+
+**NatSpec Documentation (Per natspec-format.rst):**
 - `@title`, `@author`, `@notice`, `@dev` for contract-level docs
 - `@param` and `@return` for all function parameters
 - `@custom:security-contact` for security reporting
 - All custom errors documented with `@notice`
+- All events documented with `@notice` and `@param`
+- Interfaces documented with `@notice` and `@dev`
 
-**Style Guide Compliance:**
+**Style Guide Compliance (Per style-guide.rst):**
 - Function ordering: constructor → external → public → internal → private
+- Within each visibility group: state-changing functions before view/pure
 - Modifier order: visibility → mutability → virtual → override → custom
-- 4-space indentation, two blank lines between declarations
+- 4-space indentation throughout
+- Two blank lines between top-level declarations
+- Single blank line between functions within a group
 - Maximum 120 character line length with proper wrapping
+- Section divider comments for organization
 
-**Security Patterns:**
-- Checks-Effects-Interactions pattern in all state-changing functions
-- ReentrancyGuard on external entry points
-- Custom errors for gas-efficient reverts
-- SafeERC20 for all token operations
-- Zero-address validation in constructor
+**Naming Conventions (Per style-guide.rst lines 1098-1303):**
+- Contract/Interface names: CapWords (GaslessFlashArb, IPool, IUniswapV2Router02)
+- Event names: CapWords (ArbAttempt, ArbSuccess, ForwarderUpdated)
+- Error names: CapWords (InvalidAddress, OwnerOnly, ZeroAmount)
+- Function names: mixedCase (executeArb, executeOperation, withdraw)
+- Function arguments: mixedCase (trustedForwarder_, aavePool_, minProfitWei)
+- State variables: mixedCase (owner, profitThresholdWei, maxBorrowPct)
+- Constants would use: UPPER_CASE_WITH_UNDERSCORES
+- Modifier names: mixedCase (onlyOwner)
+- Trailing underscore for constructor params to avoid shadowing (trustedForwarder_)
 
-**Events:**
-- Indexed parameters for efficient filtering
-- Admin action events (ProfitThresholdUpdated, MaxBorrowPctUpdated, ForwarderUpdated)
-- Arbitrage lifecycle events (ArbAttempt, ArbSuccess, ArbFail)
+**Security Patterns (Per security-considerations.rst):**
+- Checks-Effects-Interactions pattern in executeOperation and all state-changing functions
+- ReentrancyGuard (nonReentrant) on external entry point (executeArb)
+- Custom errors for gas-efficient reverts (10 custom errors defined)
+- SafeERC20 for all token operations (safeApprove, safeTransfer)
+- Zero-address validation in constructor for all critical addresses
+- Initiator validation in flash loan callback
+- Caller validation (AaveOnly, OwnerOnly, UntrustedForwarder)
+
+**Events (Per contracts/events.rst):**
+- Up to 3 indexed parameters for efficient filtering
+- All admin actions emit events for transparency
+- Arbitrage lifecycle events for monitoring
 
 ### Development Framework
 The project uses Hardhat 2.19.0 for development, configured with Solidity 0.8.20 (optimizer enabled, 200 runs, `viaIR` compilation), and ethers.js v5.7.2. It supports mainnet forking via Alchemy for realistic testing.

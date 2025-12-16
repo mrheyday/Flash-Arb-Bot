@@ -8,6 +8,7 @@ import {ERC2771Context} from "@openzeppelin/contracts/metatx/ERC2771Context.sol"
 
 
 /// @notice Interface for Aave V3 Pool flash loan functionality.
+/// @dev Only includes the flashLoanSimple function needed for single-asset flash loans.
 interface IPool {
     function flashLoanSimple(
         address receiverAddress,
@@ -19,7 +20,8 @@ interface IPool {
 }
 
 
-/// @notice Interface for Uniswap V2 compatible router.
+/// @notice Interface for Uniswap V2 compatible DEX routers.
+/// @dev Works with Uniswap V2, Sushiswap, and other compatible forks.
 interface IUniswapV2Router02 {
     function swapExactTokensForTokens(
         uint256 amountIn,
@@ -33,13 +35,53 @@ interface IUniswapV2Router02 {
 
 /// @title Gasless Flash Arbitrage Contract
 /// @author Flash Arb Team
-/// @notice Executes gasless flash loan arbitrage between Uniswap and Sushiswap using Aave flash loans
+/// @notice Executes gasless flash loan arbitrage between Uniswap and Sushiswap using Aave flash loans.
 /// @dev Uses ERC-2771 meta-transactions via Gelato Network for gas-free execution.
 ///      Implements Checks-Effects-Interactions pattern for reentrancy safety.
+///      All external entry points are protected with ReentrancyGuard.
 /// @custom:security-contact security@flasharb.example.com
 contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
     using SafeERC20 for IERC20;
 
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // STATE VARIABLES
+    // ══════════════════════════════════════════════════════════════════════════
+
+    /// @notice The owner of the contract who can execute arbitrage and withdraw funds.
+    address public owner;
+
+    /// @notice The Aave V3 lending pool for flash loans.
+    IPool public immutable aavePool;
+
+    /// @notice The Uniswap V2 router for the first DEX swap.
+    IUniswapV2Router02 public immutable uniRouter;
+
+    /// @notice The Sushiswap V2 router for the second DEX swap.
+    IUniswapV2Router02 public immutable sushiRouter;
+
+    /// @notice The WETH token used as the base asset for arbitrage.
+    IERC20 public immutable weth;
+
+    /// @notice The USDC token used as the intermediate asset in swaps.
+    IERC20 public immutable usdc;
+
+    /// @notice Minimum profit in wei required for an arbitrage to succeed.
+    /// @dev Trades below this threshold will revert with InsufficientProfit.
+    uint256 public profitThresholdWei;
+
+    /// @notice Maximum percentage of available liquidity to borrow (1-100).
+    /// @dev Used by off-chain components to calculate safe borrow amounts.
+    uint256 public maxBorrowPct = 5;
+
+    /// @notice Mapping of addresses that are trusted as meta-transaction forwarders.
+    /// @dev Multiple forwarders can be trusted for redundancy.
+    mapping(address => bool) public trustedForwarderMap;
+
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // EVENTS
+    // ══════════════════════════════════════════════════════════════════════════
 
     /// @notice Emitted when an arbitrage attempt is initiated.
     /// @param executor The address that initiated the arbitrage.
@@ -56,136 +98,126 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
     /// @param profit The net profit from the arbitrage in WETH.
     event ArbSuccess(address indexed executor, uint256 profit);
 
-    /// @notice Emitted when an arbitrage trade fails.
+    /// @notice Emitted when an arbitrage trade fails before reverting.
     /// @param executor The address that attempted the arbitrage.
     /// @param reason Human-readable reason for the failure.
     event ArbFail(address indexed executor, string reason);
 
-    /// @notice Emitted when the profit threshold is updated.
-    /// @param oldThreshold Previous profit threshold value.
-    /// @param newThreshold New profit threshold value.
+    /// @notice Emitted when the profit threshold is updated by the owner.
+    /// @param oldThreshold Previous profit threshold value in wei.
+    /// @param newThreshold New profit threshold value in wei.
     event ProfitThresholdUpdated(uint256 oldThreshold, uint256 newThreshold);
 
-    /// @notice Emitted when the max borrow percentage is updated.
-    /// @param oldPct Previous max borrow percentage.
-    /// @param newPct New max borrow percentage.
+    /// @notice Emitted when the max borrow percentage is updated by the owner.
+    /// @param oldPct Previous max borrow percentage (1-100).
+    /// @param newPct New max borrow percentage (1-100).
     event MaxBorrowPctUpdated(uint256 oldPct, uint256 newPct);
 
-    /// @notice Emitted when a forwarder trust status is changed.
-    /// @param forwarder The forwarder address.
-    /// @param trusted Whether the forwarder is now trusted.
+    /// @notice Emitted when a forwarder's trust status is changed.
+    /// @param forwarder The forwarder address being updated.
+    /// @param trusted Whether the forwarder is now trusted (true) or revoked (false).
     event ForwarderUpdated(address indexed forwarder, bool trusted);
 
 
-    /// @notice Thrown when an address parameter is the zero address.
+    // ══════════════════════════════════════════════════════════════════════════
+    // ERRORS
+    // ══════════════════════════════════════════════════════════════════════════
+
+    /// @notice Thrown when a required address parameter is the zero address.
     error InvalidAddress();
 
-    /// @notice Thrown when a function is called by someone other than the owner.
+    /// @notice Thrown when a function restricted to owner is called by another address.
     error OwnerOnly();
 
-    /// @notice Thrown when a meta-transaction comes from an untrusted forwarder.
+    /// @notice Thrown when a meta-transaction originates from an untrusted forwarder.
     error UntrustedForwarder();
 
-    /// @notice Thrown when a zero amount is provided for borrowing.
+    /// @notice Thrown when attempting to borrow zero tokens.
     error ZeroAmount();
 
-    /// @notice Thrown when the flash loan callback is not called by Aave.
+    /// @notice Thrown when the flash loan callback is called by an address other than Aave.
     error AaveOnly();
 
-    /// @notice Thrown when the flash loan initiator is not this contract.
+    /// @notice Thrown when the flash loan callback's initiator is not this contract.
     error InvalidInitiator();
 
-    /// @notice Thrown when Uniswap swap output is below minimum.
+    /// @notice Thrown when the Uniswap swap output is below the specified minimum.
     error UniSlippageFail();
 
-    /// @notice Thrown when the arbitrage profit is below the minimum threshold.
+    /// @notice Thrown when the final profit is below the required minimum threshold.
     error InsufficientProfit();
 
-    /// @notice Thrown when the Uniswap swap returns zero or fails.
+    /// @notice Thrown when the Uniswap swap returns zero tokens or fails.
     error UniswapSwapFailed();
 
-    /// @notice Thrown when the Sushiswap swap returns zero or fails.
+    /// @notice Thrown when the Sushiswap swap returns zero tokens or fails.
     error SushiswapSwapFailed();
 
 
-    /// @notice The owner of the contract who can execute arbitrage and withdraw funds.
-    address public owner;
-
-    /// @notice The Aave V3 lending pool for flash loans.
-    IPool public immutable aavePool;
-
-    /// @notice The Uniswap V2 router for DEX swaps.
-    IUniswapV2Router02 public immutable uniRouter;
-
-    /// @notice The Sushiswap V2 router for DEX swaps.
-    IUniswapV2Router02 public immutable sushiRouter;
-
-    /// @notice The WETH token used as the base asset for arbitrage.
-    IERC20 public immutable weth;
-
-    /// @notice The USDC token used as the intermediate asset.
-    IERC20 public immutable usdc;
-
-    /// @notice Minimum profit in wei required for an arbitrage to succeed.
-    uint256 public profitThresholdWei;
-
-    /// @notice Maximum percentage of available liquidity to borrow (1-100).
-    uint256 public maxBorrowPct = 5;
-
-    /// @notice Mapping of addresses that are trusted as meta-transaction forwarders.
-    mapping(address => bool) public trustedForwarderMap;
-
+    // ══════════════════════════════════════════════════════════════════════════
+    // MODIFIERS
+    // ══════════════════════════════════════════════════════════════════════════
 
     /// @notice Restricts function access to the contract owner only.
+    /// @dev Uses _msgSender() to support meta-transactions.
     modifier onlyOwner() {
         if (_msgSender() != owner) revert OwnerOnly();
         _;
     }
 
 
+    // ══════════════════════════════════════════════════════════════════════════
+    // CONSTRUCTOR
+    // ══════════════════════════════════════════════════════════════════════════
+
     /// @notice Initializes the gasless flash arbitrage contract.
-    /// @dev All address parameters must be non-zero. The trusted forwarder enables
-    ///      ERC-2771 meta-transactions for gasless execution via Gelato Network.
-    /// @param _trustedForwarder Address of the initial trusted forwarder (e.g., Gelato Relay).
-    /// @param _aavePool Address of the Aave V3 Pool contract.
-    /// @param _uniRouter Address of the Uniswap V2 Router contract.
-    /// @param _sushiRouter Address of the Sushiswap V2 Router contract.
-    /// @param _weth Address of the WETH token contract.
-    /// @param _usdc Address of the USDC token contract.
+    /// @dev All address parameters except trusted forwarder must be non-zero.
+    ///      The trusted forwarder enables ERC-2771 meta-transactions for gasless
+    ///      execution via Gelato Network or similar relay services.
+    /// @param trustedForwarder_ Address of the initial trusted forwarder (e.g., Gelato Relay).
+    /// @param aavePool_ Address of the Aave V3 Pool contract for flash loans.
+    /// @param uniRouter_ Address of the Uniswap V2 Router contract.
+    /// @param sushiRouter_ Address of the Sushiswap V2 Router contract.
+    /// @param weth_ Address of the WETH token contract.
+    /// @param usdc_ Address of the USDC token contract.
     constructor(
-        address _trustedForwarder,
-        address _aavePool,
-        address _uniRouter,
-        address _sushiRouter,
-        address _weth,
-        address _usdc
+        address trustedForwarder_,
+        address aavePool_,
+        address uniRouter_,
+        address sushiRouter_,
+        address weth_,
+        address usdc_
     )
-        ERC2771Context(_trustedForwarder)
+        ERC2771Context(trustedForwarder_)
     {
-        if (_aavePool == address(0)) revert InvalidAddress();
-        if (_uniRouter == address(0)) revert InvalidAddress();
-        if (_sushiRouter == address(0)) revert InvalidAddress();
-        if (_weth == address(0)) revert InvalidAddress();
-        if (_usdc == address(0)) revert InvalidAddress();
+        if (aavePool_ == address(0)) revert InvalidAddress();
+        if (uniRouter_ == address(0)) revert InvalidAddress();
+        if (sushiRouter_ == address(0)) revert InvalidAddress();
+        if (weth_ == address(0)) revert InvalidAddress();
+        if (usdc_ == address(0)) revert InvalidAddress();
 
         owner = _msgSender();
-        aavePool = IPool(_aavePool);
-        uniRouter = IUniswapV2Router02(_uniRouter);
-        sushiRouter = IUniswapV2Router02(_sushiRouter);
-        weth = IERC20(_weth);
-        usdc = IERC20(_usdc);
+        aavePool = IPool(aavePool_);
+        uniRouter = IUniswapV2Router02(uniRouter_);
+        sushiRouter = IUniswapV2Router02(sushiRouter_);
+        weth = IERC20(weth_);
+        usdc = IERC20(usdc_);
 
-        trustedForwarderMap[_trustedForwarder] = true;
+        trustedForwarderMap[trustedForwarder_] = true;
     }
 
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // EXTERNAL FUNCTIONS
+    // ══════════════════════════════════════════════════════════════════════════
 
     /// @notice Initiates a flash loan arbitrage between Uniswap and Sushiswap.
     /// @dev Only callable by the owner through a trusted forwarder for gasless execution.
     ///      The function borrows WETH via Aave flash loan, swaps to USDC on Uniswap,
-    ///      then swaps back to WETH on Sushiswap, keeping the profit.
-    /// @param amount The amount of WETH to borrow from Aave.
-    /// @param pathUni The token path for the Uniswap swap (e.g., [WETH, USDC]).
-    /// @param pathSushi The token path for the Sushiswap swap (e.g., [USDC, WETH]).
+    ///      then swaps back to WETH on Sushiswap, keeping any profit above the loan cost.
+    /// @param amount The amount of WETH to borrow from Aave (in wei).
+    /// @param pathUni The token swap path for Uniswap (e.g., [WETH, USDC]).
+    /// @param pathSushi The token swap path for Sushiswap (e.g., [USDC, WETH]).
     /// @param minOutOnUni Minimum USDC to receive from Uniswap (slippage protection).
     /// @param minOutOnSushi Minimum WETH to receive from Sushiswap (slippage protection).
     /// @param deadline Unix timestamp after which the swaps will revert.
@@ -220,15 +252,18 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
         aavePool.flashLoanSimple(address(this), address(weth), amount, data, 0);
     }
 
-    /// @notice Callback function called by Aave after flash loan is granted.
-    /// @dev This function executes the arbitrage swaps and must repay the loan plus premium.
-    ///      Only callable by the Aave Pool. Implements Checks-Effects-Interactions pattern.
-    ///      The asset parameter is unused but required by the Aave interface.
-    /// @param amount The amount of the asset that was borrowed.
+    /// @notice Callback function invoked by Aave after granting the flash loan.
+    /// @dev Executes the arbitrage swaps and repays the loan with premium.
+    ///      Only callable by the Aave Pool contract.
+    ///      Implements Checks-Effects-Interactions pattern:
+    ///      1. Checks: Validate caller and initiator
+    ///      2. Effects: Track balances, approve tokens
+    ///      3. Interactions: Execute swaps, emit events
+    /// @param amount The amount of WETH that was borrowed.
     /// @param premium The fee charged by Aave for the flash loan.
     /// @param initiator The address that initiated the flash loan (must be this contract).
-    /// @param params Encoded arbitrage parameters from executeArb.
-    /// @return success True if the operation completed successfully.
+    /// @param params ABI-encoded arbitrage parameters from executeArb.
+    /// @return success True if the arbitrage and repayment completed successfully.
     function executeOperation(
         address,
         uint256 amount,
@@ -239,9 +274,11 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
         external
         returns (bool success)
     {
+        // Checks
         if (msg.sender != address(aavePool)) revert AaveOnly();
         if (initiator != address(this)) revert InvalidInitiator();
 
+        // Decode parameters
         (
             uint256 borrowAmount,
             address[] memory pathUni,
@@ -255,8 +292,10 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
             (uint256, address[], address[], uint256, uint256, uint256, uint256)
         );
 
+        // Track initial USDC balance for accurate profit calculation
         uint256 usdcBalanceBefore = usdc.balanceOf(address(this));
 
+        // First swap: WETH -> USDC on Uniswap
         weth.safeApprove(address(uniRouter), 0);
         weth.safeApprove(address(uniRouter), borrowAmount);
 
@@ -272,9 +311,11 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
             revert UniswapSwapFailed();
         }
 
+        // Verify slippage protection
         uint256 receivedUSDC = usdc.balanceOf(address(this)) - usdcBalanceBefore;
         if (receivedUSDC < minOutOnUni) revert UniSlippageFail();
 
+        // Second swap: USDC -> WETH on Sushiswap
         usdc.safeApprove(address(sushiRouter), 0);
         usdc.safeApprove(address(sushiRouter), receivedUSDC);
 
@@ -290,18 +331,21 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
             revert SushiswapSwapFailed();
         }
 
+        // Calculate profit and verify minimum threshold
         uint256 finalWETH = weth.balanceOf(address(this));
-        uint256 repay = amount + premium;
+        uint256 repayAmount = amount + premium;
 
-        if (finalWETH < repay + minProfitWei) {
+        if (finalWETH < repayAmount + minProfitWei) {
             emit ArbFail(owner, "Insufficient profit after swaps");
             revert InsufficientProfit();
         }
 
+        // Approve repayment to Aave
         weth.safeApprove(address(aavePool), 0);
-        weth.safeApprove(address(aavePool), repay);
+        weth.safeApprove(address(aavePool), repayAmount);
 
-        uint256 profit = finalWETH - repay;
+        // Emit success event with profit amount
+        uint256 profit = finalWETH - repayAmount;
         emit ArbSuccess(owner, profit);
 
         return true;
@@ -309,6 +353,7 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
 
     /// @notice Withdraws all WETH and USDC tokens from the contract to the owner.
     /// @dev Only callable by the owner. Uses SafeERC20 for secure transfers.
+    ///      Follows Checks-Effects-Interactions: checks ownership, then transfers.
     function withdraw() external onlyOwner {
         uint256 wethBalance = weth.balanceOf(address(this));
         if (wethBalance > 0) {
@@ -322,7 +367,8 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
     }
 
     /// @notice Updates the trust status of a meta-transaction forwarder.
-    /// @dev Only callable by the owner. Used to add or remove Gelato relayers.
+    /// @dev Only callable by the owner. Emits ForwarderUpdated event.
+    ///      Can be used to add new Gelato relayers or revoke compromised ones.
     /// @param forwarder The address of the forwarder to update.
     /// @param trusted True to trust the forwarder, false to revoke trust.
     function setTrustedForwarder(address forwarder, bool trusted) external onlyOwner {
@@ -331,7 +377,8 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
     }
 
     /// @notice Sets the minimum profit threshold for arbitrage trades.
-    /// @dev Only callable by the owner. Trades below this threshold will revert.
+    /// @dev Only callable by the owner. Emits ProfitThresholdUpdated event.
+    ///      Trades that would result in profit below this threshold will revert.
     /// @param threshold The new profit threshold in wei.
     function setProfitThreshold(uint256 threshold) external onlyOwner {
         uint256 oldThreshold = profitThresholdWei;
@@ -340,8 +387,9 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
     }
 
     /// @notice Sets the maximum percentage of liquidity to borrow.
-    /// @dev Only callable by the owner. Value should be between 1 and 100.
-    /// @param pct The new maximum borrow percentage.
+    /// @dev Only callable by the owner. Emits MaxBorrowPctUpdated event.
+    ///      This value is used by off-chain components to calculate safe amounts.
+    /// @param pct The new maximum borrow percentage (typically 1-100).
     function setMaxBorrowPct(uint256 pct) external onlyOwner {
         uint256 oldPct = maxBorrowPct;
         maxBorrowPct = pct;
@@ -349,25 +397,35 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
     }
 
 
+    // ══════════════════════════════════════════════════════════════════════════
+    // PUBLIC VIEW FUNCTIONS
+    // ══════════════════════════════════════════════════════════════════════════
+
     /// @notice Checks if an address is a trusted meta-transaction forwarder.
-    /// @dev Overrides ERC2771Context to support multiple forwarders.
+    /// @dev Overrides ERC2771Context to support multiple forwarders via mapping.
     /// @param forwarder The address to check.
-    /// @return trusted True if the address is a trusted forwarder.
+    /// @return trusted True if the address is a trusted forwarder, false otherwise.
     function isTrustedForwarder(address forwarder) public view override returns (bool trusted) {
         return trustedForwarderMap[forwarder];
     }
 
 
+    // ══════════════════════════════════════════════════════════════════════════
+    // INTERNAL FUNCTIONS
+    // ══════════════════════════════════════════════════════════════════════════
+
     /// @notice Returns the sender of the transaction, accounting for meta-transactions.
-    /// @dev Overrides Context to use ERC2771Context for meta-transaction support.
-    /// @return sender The address of the original sender.
+    /// @dev Overrides Context to use ERC2771Context._msgSender() which extracts
+    ///      the original sender from the calldata when called via a trusted forwarder.
+    /// @return sender The address of the original transaction sender.
     function _msgSender() internal view override returns (address sender) {
         return ERC2771Context._msgSender();
     }
 
     /// @notice Returns the calldata of the transaction, accounting for meta-transactions.
-    /// @dev Overrides Context to use ERC2771Context for meta-transaction support.
-    /// @return data The original calldata.
+    /// @dev Overrides Context to use ERC2771Context._msgData() which strips
+    ///      the appended sender address when called via a trusted forwarder.
+    /// @return data The original transaction calldata.
     function _msgData() internal view override returns (bytes calldata data) {
         return ERC2771Context._msgData();
     }
