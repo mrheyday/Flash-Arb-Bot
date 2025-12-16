@@ -282,3 +282,176 @@ including invariant tests with handlers to verify vault properties.
 - `totalAssets >= totalSupply` (accounting for fees)
 - `ghost_depositSum >= ghost_withdrawSum`
 - Share price only increases (excluding fee deductions)
+
+## Echidna Fuzzing Guidelines
+
+Echidna is a property-based fuzzer for Ethereum smart contracts. It generates random transaction sequences to falsify user-defined invariants.
+
+### Writing Echidna Invariants
+Invariants are Solidity functions that:
+- Begin with `echidna_` prefix
+- Have no arguments
+- Return a boolean
+
+```solidity
+// Example: balance should never go below 20
+function echidna_check_balance() public returns (bool) {
+    return balance >= 20;
+}
+
+// Example: test that a bug flag can be triggered
+function echidna_test() public returns (bool) {
+    return !bugTriggered;
+}
+```
+
+### Echidna Test Modes
+- **Property mode** (default): Test `echidna_*` functions return true
+- **Assertion mode**: Test that `assert()` statements never fail
+- **Optimization mode**: Find inputs that maximize/minimize a value
+
+### Configuration (echidna.yaml)
+```yaml
+# Basic configuration
+testLimit: 50000          # Number of test sequences
+seqLen: 100               # Maximum sequence length
+shrinkLimit: 5000         # Shrinking attempts for counterexamples
+
+# Test mode
+testMode: property        # property | assertion | optimization
+checkAsserts: true        # Also check assert() statements
+
+# Corpus and coverage
+corpusDir: "corpus"       # Save corpus for replay/analysis
+coverage: true            # Enable coverage-guided fuzzing
+
+# Time and block manipulation
+maxTimeDelay: 604800      # Max time delay between txs (1 week)
+maxBlockDelay: 60480      # Max block delay between txs
+
+# Value generation
+maxValue: 100000000000000000000  # Max ETH value in txs
+
+# Contract configuration
+allContracts: true        # Test all contracts in scope
+filterFunctions: []       # Filter specific functions
+```
+
+### Echidna Commands
+```bash
+# Run echidna on a contract
+echidna contract.sol
+
+# Run with config file
+echidna contract.sol --config echidna.yaml
+
+# Run with Foundry project
+echidna . --contract MyContract
+
+# Run in assertion mode
+echidna contract.sol --test-mode assertion
+
+# Generate coverage report
+echidna contract.sol --corpus-dir corpus
+```
+
+### Coverage Markers
+After fuzzing, Echidna generates coverage reports with line markers:
+- `*` - Execution ended with STOP (success)
+- `r` - Execution ended with REVERT
+- `o` - Execution ended with out-of-gas
+- `e` - Execution ended with other error (assertion failure, etc.)
+
+### Echidna Test Examples
+
+**Basic Property Test:**
+```solidity
+contract PropertyTest {
+    uint256 public balance;
+    
+    function deposit(uint256 amount) public {
+        balance += amount;
+    }
+    
+    function withdraw(uint256 amount) public {
+        require(amount <= balance);
+        balance -= amount;
+    }
+    
+    // Invariant: balance can never underflow
+    function echidna_no_underflow() public returns (bool) {
+        return balance >= 0;  // Always true in Solidity 0.8+
+    }
+}
+```
+
+**Assertion Mode Test:**
+```solidity
+contract AssertionTest {
+    mapping(address => uint256) public balances;
+    uint256 public totalSupply;
+    
+    function mint(address to, uint256 amount) public {
+        balances[to] += amount;
+        totalSupply += amount;
+    }
+    
+    function burn(address from, uint256 amount) public {
+        require(balances[from] >= amount);
+        balances[from] -= amount;
+        totalSupply -= amount;
+        
+        // This assert should never fail
+        assert(totalSupply >= balances[from]);
+    }
+}
+```
+
+**Multi-Contract Test:**
+```solidity
+contract Target {
+    bool public bug = true;
+    
+    function trigger() public {
+        bug = false;
+    }
+}
+
+contract EchidnaTest {
+    Target target;
+    
+    constructor() {
+        target = new Target();
+    }
+    
+    function echidna_bug_not_triggered() public returns (bool) {
+        return target.bug();
+    }
+}
+```
+
+### Integration with Foundry
+Echidna can be used alongside Foundry. Place echidna tests in:
+- `test/echidna/` or `echidna/` directory
+- Use `echidna.yaml` for configuration
+
+```
+project/
+├── foundry.toml
+├── echidna.yaml
+├── src/
+├── test/
+│   ├── unit/
+│   └── echidna/
+│       └── EchidnaVault.sol
+└── echidna/
+    └── VaultEchidna.sol
+```
+
+### Best Practices
+1. **Start simple**: Test one property at a time
+2. **Use bounded values**: Avoid overflow issues with smaller types
+3. **Track state**: Use ghost variables for complex invariants
+4. **Combine with Foundry**: Use Foundry for unit/fuzz tests, Echidna for invariants
+5. **Corpus persistence**: Save corpus to continue fuzzing across runs
+6. **Coverage analysis**: Review coverage to ensure all paths are tested
