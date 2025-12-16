@@ -223,7 +223,7 @@ contract GaslessFlashArb is ReentrancyGuard, ERC2771Context {
     /// @notice Callback function called by Aave after flash loan is granted.
     /// @dev This function executes the arbitrage swaps and must repay the loan plus premium.
     ///      Only callable by the Aave Pool. Implements Checks-Effects-Interactions pattern.
-    /// @param asset The address of the borrowed asset (WETH).
+    ///      The asset parameter is unused but required by the Aave interface.
     /// @param amount The amount of the asset that was borrowed.
     /// @param premium The fee charged by Aave for the flash loan.
     /// @param initiator The address that initiated the flash loan (must be this contract).
