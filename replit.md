@@ -102,3 +102,145 @@ WETH                 # WETH token address
 USDC                 # USDC token address
 CONTRACT_ADDRESS     # Deployed GaslessFlashArb address (for monitor)
 ```
+
+## Foundry Development Guidelines
+
+This project supports both Hardhat and Foundry tooling. When using Foundry, follow these standards:
+
+### Foundry Standards
+- Project structure: `src/` for contracts, `test/` for tests, `script/` for deployment scripts, `lib/` for dependencies
+- Use forge-std for testing framework
+- Use named imports: `import {Contract} from "src/Contract.sol"`
+- Follow NatSpec documentation for all public/external functions
+- Enable dynamic test linking for large projects: `dynamic_test_linking = true`
+- DO NOT modify `foundry.toml` without explaining the change first
+
+### Naming Conventions
+**Contract Files:**
+- PascalCase for contracts: `MyContract.sol`
+- Interface prefix: `IMyContract.sol`
+- Test suffix: `MyContract.t.sol`
+- Script suffix: `Deploy.s.sol`
+
+**Functions and Variables:**
+- mixedCase for functions: `deposit()`, `getUserBalance()`
+- SCREAMING_SNAKE_CASE for constants/immutables: `MAX_SUPPLY`, `OWNER`
+- PascalCase for structs/enums: `UserInfo`, `Status`
+
+**Test Naming:**
+- `test_FunctionName_Condition` for unit tests
+- `test_RevertWhen_Condition` for revert tests
+- `testFuzz_FunctionName` for fuzz tests
+- `invariant_PropertyName` for invariant tests
+- `testFork_Scenario` for fork tests
+
+### Testing Requirements
+**Unit Testing:**
+- Test both positive and negative cases
+- Use `vm.expectRevert()` for testing expected failures
+- Use descriptive assertion messages
+- Never place assertions in `setUp()` functions
+
+**Fuzz Testing:**
+- Use appropriate parameter types to avoid overflows (uint96 vs uint256)
+- Use `vm.assume()` to exclude invalid inputs
+- Use fixtures for specific edge cases
+- Configure sufficient runs: `fuzz = { runs = 1000 }`
+
+**Invariant Testing:**
+- Use `invariant_` prefix
+- Implement handler-based testing for complex protocols
+- Use ghost variables to track state
+- Use bounded inputs with `bound()` function
+
+### Security Practices
+- Implement reentrancy protection (ReentrancyGuard)
+- Use access control patterns (Ownable, AccessControl)
+- Follow CEI (Checks-Effects-Interactions) pattern
+- Run `forge lint` to catch security and style issues
+- Address high-severity lints: incorrect-shift, divide-before-multiply
+
+### Forge Commands
+```bash
+# Build & Test
+forge build
+forge test
+forge test -vvv                    # Detailed trace
+forge test --match-test <pattern>  # Specific tests
+forge coverage                     # Coverage report
+
+# Dependencies
+forge install <dependency>
+forge update
+forge remappings
+
+# Deployment
+forge script script/Deploy.s.sol --broadcast --verify
+forge script script/Deploy.s.sol --resume  # Resume failed
+
+# Analysis
+forge lint
+forge lint --severity high
+forge doc
+```
+
+### Cast Commands
+```bash
+cast call <address> <sig> [args]   # Read-only call
+cast send <address> <sig> [args]   # Transaction
+cast balance <address>             # ETH balance
+cast sig <signature>               # Function selector
+cast abi-encode <sig> [args]       # ABI encode
+```
+
+### Anvil Local Development
+```bash
+anvil                              # Start local node
+anvil --fork-url <rpc_url>         # Fork mainnet
+anvil --fork-block-number <number> # Fork at block
+```
+
+### foundry.toml Configuration Pattern
+```toml
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+dynamic_test_linking = true
+solc_version = "0.8.20"
+optimizer = true
+optimizer_runs = 200
+
+[fuzz]
+runs = 1000
+
+[invariant]
+runs = 256
+depth = 15
+fail_on_revert = false
+
+[rpc_endpoints]
+mainnet = "${MAINNET_RPC_URL}"
+
+[etherscan]
+mainnet = { key = "${ETHERSCAN_API_KEY}" }
+```
+
+### Project Structure (Foundry)
+```
+project/
+├── foundry.toml
+├── src/
+│   ├── interfaces/
+│   ├── libraries/
+│   └── MyContract.sol
+├── test/
+│   ├── unit/
+│   ├── fuzz/
+│   ├── invariant/
+│   │   └── handlers/
+│   └── fork/
+├── script/
+│   └── Deploy.s.sol
+└── lib/
+```
