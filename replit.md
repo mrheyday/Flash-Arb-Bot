@@ -455,3 +455,39 @@ project/
 4. **Combine with Foundry**: Use Foundry for unit/fuzz tests, Echidna for invariants
 5. **Corpus persistence**: Save corpus to continue fuzzing across runs
 6. **Coverage analysis**: Review coverage to ensure all paths are tested
+
+## CI/CD Checks Script
+
+The project includes `run-checks.sh` for comprehensive quality checks:
+
+```bash
+./run-checks.sh
+```
+
+### Check Categories
+
+**Linting & Formatting:**
+- Prettier (Solidity formatting)
+- Solhint (Solidity linting)
+- ESLint (JS/TS linting)
+- Flake8 (Python linting)
+
+**Testing & Coverage:**
+- `forge test` - Foundry tests
+- `forge coverage` - Coverage report
+
+**Security Analysis:**
+- Slither - Static analysis
+- Aderyn - Security scanner
+- Mythril (optional) - Symbolic execution
+- Echidna (optional) - Property-based fuzzing
+
+**Other:**
+- ShellCheck - Shell script linting
+
+### Tool Installation Notes
+Some tools require local installation:
+- Slither: `pip install slither-analyzer`
+- Aderyn: `cargo install aderyn`
+- Mythril: `pip install mythril`
+- Echidna: Download from releases or build with Nix
