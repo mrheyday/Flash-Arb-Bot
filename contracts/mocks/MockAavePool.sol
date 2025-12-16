@@ -19,7 +19,7 @@ contract MockAavePool {
 
         IERC20(asset).transfer(receiverAddress, amount);
 
-        (bool ok,) = receiverAddress.call(
+        (bool ok, bytes memory returnData) = receiverAddress.call(
             abi.encodeWithSignature(
                 "executeOperation(address,uint256,uint256,address,bytes)",
                 asset,
@@ -29,7 +29,15 @@ contract MockAavePool {
                 params
             )
         );
-        require(ok, "callback failed");
+        if (!ok) {
+            // Propagate the original error
+            if (returnData.length > 0) {
+                assembly {
+                    revert(add(returnData, 32), mload(returnData))
+                }
+            }
+            revert("callback failed");
+        }
 
         IERC20(asset).transferFrom(receiverAddress, address(this), amount + premium);
 

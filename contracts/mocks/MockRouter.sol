@@ -7,6 +7,17 @@ contract MockRouter {
     uint256 public exchangeRateNumerator = 100;
     uint256 public exchangeRateDenominator = 100;
 
+    // Mock function to control the amountOut for testing
+    function setMockAmountOut(uint256 expectedAmountIn, uint256 expectedAmountOut) external {
+        if (expectedAmountIn == 0) {
+            exchangeRateNumerator = 0;
+            exchangeRateDenominator = 1;
+        } else {
+            exchangeRateNumerator = expectedAmountOut;
+            exchangeRateDenominator = expectedAmountIn;
+        }
+    }
+
     function setExchangeRate(uint256 numerator, uint256 denominator) external {
         exchangeRateNumerator = numerator;
         exchangeRateDenominator = denominator;

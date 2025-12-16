@@ -57,7 +57,7 @@ describe("GaslessFlashArb", function () {
           weth.address,
           usdc.address
         )
-      ).to.be.revertedWith("Invalid aavePool");
+      ).to.be.revertedWithCustomError(Gasless, "InvalidAddress");
     });
   });
 
@@ -70,7 +70,7 @@ describe("GaslessFlashArb", function () {
     it("non-owner cannot set profit threshold", async function () {
       await expect(
         gasless.connect(other).setProfitThreshold(100)
-      ).to.be.revertedWith("Owner only");
+      ).to.be.revertedWithCustomError(gasless, "OwnerOnly");
     });
 
     it("owner can add/remove trusted forwarder", async function () {
@@ -100,7 +100,114 @@ describe("GaslessFlashArb", function () {
     });
 
     it("non-owner cannot withdraw", async function () {
-      await expect(gasless.connect(other).withdraw()).to.be.revertedWith("Owner only");
+      await expect(gasless.connect(other).withdraw()).to.be.revertedWithCustomError(gasless, "OwnerOnly");
+    });
+  });
+
+  describe("Arbitrage Execution", function () {
+    // Helper to create meta-tx calldata with appended sender address (ERC2771)
+    async function executeArbAsForwarder(originalSender, args) {
+      const iface = gasless.interface;
+      const calldata = iface.encodeFunctionData("executeArb", args);
+      // Append original sender address (20 bytes) for ERC2771
+      const metaTxData = calldata + originalSender.slice(2).toLowerCase();
+      return forwarder.sendTransaction({
+        to: gasless.address,
+        data: metaTxData
+      });
+    }
+
+    it("should execute a profitable arbitrage", async function () {
+      // Simulate a profitable scenario - need fresh router rates
+      const borrowAmount = ethers.utils.parseEther("1");
+      
+      // Setup mock rates for this specific test
+      await uniRouter.setExchangeRate(ethers.utils.parseUnits("1100", 6), ethers.utils.parseEther("1"));
+      await sushiRouter.setExchangeRate(ethers.utils.parseEther("1.1"), ethers.utils.parseUnits("1100", 6));
+
+      const block = await ethers.provider.getBlock("latest");
+      const deadline = block.timestamp + 3600;
+
+      const args = [
+        borrowAmount,
+        [weth.address, usdc.address],
+        [usdc.address, weth.address],
+        ethers.utils.parseUnits("1000", 6),
+        ethers.utils.parseEther("1"),
+        deadline,
+        ethers.utils.parseEther("0.05")
+      ];
+
+      await expect(executeArbAsForwarder(owner.address, args))
+        .to.emit(gasless, "ArbSuccess");
+    });
+
+    it("should revert with insufficient profit", async function () {
+      // Simulate an unprofitable scenario
+      const borrowAmount = ethers.utils.parseEther("1");
+      
+      // Setup rates for break-even scenario (no profit)
+      await uniRouter.setExchangeRate(ethers.utils.parseUnits("1000", 6), ethers.utils.parseEther("1"));
+      await sushiRouter.setExchangeRate(ethers.utils.parseEther("1"), ethers.utils.parseUnits("1000", 6));
+
+      const block = await ethers.provider.getBlock("latest");
+      const deadline = block.timestamp + 3600;
+
+      const args = [
+        borrowAmount,
+        [weth.address, usdc.address],
+        [usdc.address, weth.address],
+        ethers.utils.parseUnits("900", 6),
+        ethers.utils.parseEther("0.9"),
+        deadline,
+        ethers.utils.parseEther("0.05")
+      ];
+
+      await expect(executeArbAsForwarder(owner.address, args))
+        .to.be.revertedWithCustomError(gasless, "InsufficientProfit");
+    });
+
+    it("should revert when router slippage check fails", async function () {
+      // Simulate slippage on Uniswap - output less than minOutOnUni
+      // Router's slippage check triggers before contract's UniSlippageFail
+      const borrowAmount = ethers.utils.parseEther("1");
+      
+      // Setup rates that produce less than minOutOnUni
+      await uniRouter.setExchangeRate(ethers.utils.parseUnits("999", 6), ethers.utils.parseEther("1"));
+      await sushiRouter.setExchangeRate(ethers.utils.parseEther("1"), ethers.utils.parseUnits("999", 6));
+
+      const block = await ethers.provider.getBlock("latest");
+      const deadline = block.timestamp + 3600;
+
+      const args = [
+        borrowAmount,
+        [weth.address, usdc.address],
+        [usdc.address, weth.address],
+        ethers.utils.parseUnits("1000", 6), // minOut > actual output
+        ethers.utils.parseEther("1"),
+        deadline,
+        ethers.utils.parseEther("0.05")
+      ];
+
+      await expect(executeArbAsForwarder(owner.address, args))
+        .to.be.revertedWith("Slippage");
+    });
+
+    it("should revert if not called by owner (via forwarder)", async function () {
+      const block = await ethers.provider.getBlock("latest");
+      await expect(
+        gasless
+          .connect(other) // Not owner or forwarder
+          .executeArb(
+            ethers.utils.parseEther("1"),
+            [weth.address, usdc.address],
+            [usdc.address, weth.address],
+            ethers.utils.parseUnits("1000", 6),
+            ethers.utils.parseEther("1"),
+            block.timestamp + 3600,
+            ethers.utils.parseEther("0.05")
+          )
+      ).to.be.revertedWithCustomError(gasless, "UntrustedForwarder");
     });
   });
 });

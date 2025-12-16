@@ -1,6 +1,6 @@
 require('dotenv').config();
-require('@nomiclabs/hardhat-waffle');
 require('@nomiclabs/hardhat-ethers');
+require('@nomicfoundation/hardhat-chai-matchers');
 
 function getRpcUrl() {
   if (process.env.BSC_RPC) {
@@ -26,20 +26,22 @@ module.exports = {
   },
   networks: {
     hardhat: {
-      forking: process.env.ALCHEMY_RPC ? {
-        url: getRpcUrl(),
-        blockNumber: process.env.FORK_BLOCK ? parseInt(process.env.FORK_BLOCK) : undefined
-      } : undefined
+      // forking: process.env.ALCHEMY_RPC && process.env.ALCHEMY_RPC.length > 0 ? {
+      //   url: getRpcUrl(),
+      //   blockNumber: process.env.FORK_BLOCK ? parseInt(process.env.FORK_BLOCK) : undefined
+      // } : undefined
     },
+    /*
     mainnet: {
       url: getRpcUrl(),
-      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : []
+      accounts: process.env.PRIVATE_KEY && process.env.PRIVATE_KEY.length > 0 ? [process.env.PRIVATE_KEY] : undefined
     },
     bsc: {
       url: process.env.BSC_RPC || 'https://rpc.48.club',
       chainId: 56,
-      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : []
+      accounts: process.env.PRIVATE_KEY && process.env.PRIVATE_KEY.length > 0 ? [process.env.PRIVATE_KEY] : undefined
     }
+    */
   },
   paths: {
     sources: "./contracts",
