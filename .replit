@@ -42,6 +42,5 @@ CONTRACT_ADDRESS = "0xe4b133F5751466267a0A8AD62F2246a6a90F3Cc8"
 BSC_RPC = "https://rpc.48.club"
 
 [deployment]
-build = ["sh", "-c", "npm run"]
 deploymentTarget = "static"
 publicDir = "npm run"
