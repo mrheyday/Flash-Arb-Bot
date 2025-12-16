@@ -244,3 +244,41 @@ project/
 │   └── Deploy.s.sol
 └── lib/
 ```
+
+### Example Foundry Task Request
+
+When requesting a new contract implementation, include:
+1. Contract requirements and features
+2. Testing scope (unit, fuzz, invariant)
+3. Deployment requirements
+4. Security considerations
+
+**Example prompt:**
+```
+I need to create a vault contract with the following features:
+- ERC4626 compliant vault
+- Deposit/withdraw functionality with fees
+- Reward distribution mechanism
+- Access controls for admin functions
+- Include comprehensive testing (unit, fuzz, invariant)
+- Include deployment script with verification
+- Follow all security best practices
+
+Please provide the complete implementation with proper Foundry project structure,
+including invariant tests with handlers to verify vault properties.
+```
+
+**Expected deliverables:**
+- `src/Vault.sol` - Main vault contract with ERC4626, fees, rewards, access control
+- `src/interfaces/IVault.sol` - Interface definition
+- `test/unit/Vault.t.sol` - Unit tests for all functionality
+- `test/fuzz/VaultFuzz.t.sol` - Fuzz tests for deposit/withdraw
+- `test/invariant/VaultInvariant.t.sol` - Invariant tests
+- `test/invariant/handlers/VaultHandler.sol` - Handler with ghost variables
+- `script/Deploy.s.sol` - Deployment script with verification
+
+**Key invariants to test:**
+- `totalSupply == sum of all user balances`
+- `totalAssets >= totalSupply` (accounting for fees)
+- `ghost_depositSum >= ghost_withdrawSum`
+- Share price only increases (excluding fee deductions)
